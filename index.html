@@ -228,7 +228,10 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 .plan .setrow input{border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:5px 7px}
 .plan .savebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
 .plan .wkscroll{max-height:440px;overflow:auto}
-@media (max-width:760px){.plan .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.plan .kpi{padding:12px}.plan .kpi .v{font-size:21px;overflow-wrap:anywhere}}
+/* editable full-year target */
+.plan .fyin{width:100%;font:inherit;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:6px;padding:0 6px;margin:2px 0}
+.plan .fyin.bad{border-color:var(--crit);background:var(--crit-soft)}
+@media (max-width:760px){.plan .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.plan .kpi{padding:12px}.plan .kpi .v{font-size:21px;overflow-wrap:anywhere}.plan .fyin{font-size:21px}}
 @media (max-width:760px){.nav{overflow-x:auto;padding:0 12px;gap:4px}.nav a,.nav .org,.nav .logo{flex:none;white-space:nowrap}.nav a{padding-left:10px;padding-right:10px}}
 </style></head><body><div class="nav"><span class="logo"><img src="logo-murano.png" alt="Murano"><span>Analytics</span></span><span class="org">Challenger</span>
 <a class="on" data-nav="graphs">Graphs</a><a data-nav="plan">Sales plan</a><a data-nav="imp">Data input</a><a data-nav="exp">Export</a><span class="sp"></span><span class="ic">?</span><span class="ic">&#8962;</span></div>
@@ -1219,7 +1222,7 @@ var sb=(function(){
 function liveBadge(){var bl=brands().length;badge(LIVE.off?'Live data unavailable':('Live data · '+S.all.length+' weeks, '+bl+' brand'+(bl===1?'':'s')))}
 /* ---------- 2027 sales plan (admin edits, signed-in users view) ---------- */
 var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-var P={year:2027,loading:false,data:null,draft:null,err:'',dirty:false,saving:false,renew:true};
+var P={fyText:null,year:2027,loading:false,data:null,draft:null,err:'',dirty:false,saving:false,renew:true};
 function money(n){return n==null||!isFinite(n)?'–':(n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-US')}
 function sgn(n){return n==null||!isFinite(n)?'':(n<0?' neg':(n>0?' pos':''))}
 function pnum(s){var t=String(s==null?'':s).replace(/[$,\s]/g,'');if(t==='')return null;var v=Number(t);return isFinite(v)?v:NaN}
@@ -1242,6 +1245,7 @@ function planCalc(){
     t=t||0;c.t.push(t);c.a.push(a);c.fy+=t;
     if(a!==null){c.aSum+=a;c.n++;c.tRep+=t}
   });
+  c.fyBad=false;if(P.fyText!=null){var fv=pnum(P.fyText);if(fv!==null&&(isNaN(fv)||fv<0))c.fyBad=true}
   c.weeks=wk;c.wkT=c.fy/wk;
   c.rows=[];var cum=0;
   if(!c.bad.week1)for(var i=0;i<wk;i++){var s=addDays(d.week1,7*i);cum+=c.wkT;c.rows.push({n:i+1,s:s,e:addDays(d.week1,7*i+6),cum:cum})}
@@ -1265,7 +1269,7 @@ function renderPlan(){
   }
   var ed=!!P.data.can_edit,c=planCalc(),h='<div class="plan">';
   h+='<div class="kpis" style="margin-bottom:12px">'+
-    kpi('Full-year target',money(c.fy),c.weeks+' PO weeks · '+money(c.wkT)+' per week')+
+    kpi('Full-year target',ed?'<input class="fyin'+(c.fyBad?' bad':'')+'" data-k="fy" inputmode="decimal" autocomplete="off" aria-label="Full-year target" value="'+esc(P.fyText!=null?P.fyText:String(Math.round(c.fy*100)/100))+'">':money(c.fy),(ed?'Edit, then press Enter: monthly targets rescale to match<br>':'')+c.weeks+' PO weeks · '+money(c.wkT)+' per week')+
     kpi('Actual to date',money(c.aSum),c.n+' of 12 months reported')+
     kpi('Achievement',c.tRep?pct(c.aSum/c.tRep):'–','vs target for reported months<br>'+money(c.aSum-c.tRep)+' gap')+
     kpi('Balance to target',money(c.bal),c.left?('Needs '+money(c.bal/c.left)+' per remaining month'):'All months reported')+'</div>';
@@ -1313,18 +1317,31 @@ function renderPlan(){
   if(fk){try{ss=document.activeElement.selectionStart}catch(e){}}
   m.innerHTML=h;
   if(fk){var el=m.querySelector('[data-k="'+fk+'"]');if(el){el.focus();try{if(ss!=null)el.setSelectionRange(ss,ss)}catch(e){}}}
-  m.querySelectorAll('input[data-k]').forEach(function(el){el.oninput=function(){
+  m.querySelectorAll('input[data-k]').forEach(function(el){if(el.getAttribute('data-k')==='fy')el.onchange=applyFy;el.oninput=function(){
     var k=el.getAttribute('data-k'),v=el.value;
+    if(k==='fy'){P.fyText=v;el.classList.toggle('bad',v.trim()!==''&&(isNaN(pnum(v))||pnum(v)<0));return}
     if(k==='week1')P.draft.week1=v;else if(k==='weeks')P.draft.weeks=v;else P.draft.months[+k.slice(1)][k[0]]=v;
     P.dirty=true;renderPlan()}});
   var s=$('#plSave');if(s)s.onclick=savePlan;
-  var d=$('#plDiscard');if(d)d.onclick=function(){P.draft=mkDraft(P.data);P.dirty=false;renderPlan()};
+  var d=$('#plDiscard');if(d)d.onclick=function(){P.fyText=null;P.draft=mkDraft(P.data);P.dirty=false;renderPlan()};
   var rn=$('#plRenew');if(rn)rn.onchange=function(){P.renew=rn.checked;renderPlan()}
+}
+function applyFy(){
+  var v=pnum(P.fyText),cur=P.draft.months.map(function(m){return pnum(m.t)||0}),sum=cur.reduce(function(a,b){return a+b},0);
+  if(P.fyText==null||P.fyText.trim()===''){P.fyText=null;renderPlan();return}
+  if(v===null||isNaN(v)||v<0){toast('Enter a full-year target of 0 or more.');P.fyText=null;renderPlan();return}
+  if(Math.abs(v-sum)<0.005){P.fyText=null;renderPlan();return}
+  var n=cur.map(function(x){return Math.round((sum>0?x*v/sum:v/12)*100)/100});
+  var diff=Math.round((v-n.reduce(function(a,b){return a+b},0))*100)/100;
+  if(diff){var j=n.indexOf(Math.max.apply(null,n));n[j]=Math.round((n[j]+diff)*100)/100}
+  n.forEach(function(x,i){P.draft.months[i].t=String(x)});
+  P.fyText=null;P.dirty=true;renderPlan();
+  toast('Monthly targets rescaled to '+money(v)+'. Press Save plan to keep it.')
 }
 function loadPlan(){
   P.loading=true;P.err='';renderPlan();
   return sb.rpc('get_sales_plan',{p_year:P.year}).then(function(d){
-    P.loaded=true;P.data=d||null;P.draft=d?mkDraft(d):null;P.dirty=false;P.loading=false;renderPlan()
+    P.fyText=null;P.loaded=true;P.data=d||null;P.draft=d?mkDraft(d):null;P.dirty=false;P.loading=false;renderPlan()
   }).catch(function(e){P.loading=false;P.err=(e&&e.message)||'Could not load the sales plan.';renderPlan()})
 }
 function savePlan(){
@@ -1345,7 +1362,7 @@ function syncPage(){
 function setPage(p){
   if(p===S.page)return;
   if(S.page==='plan'&&P.dirty&&!window.confirm('You have unsaved changes to the sales plan. Leave without saving?'))return;
-  S.page=p;P.dirty=false;if(P.data)P.draft=mkDraft(P.data);syncPage();render()
+  S.page=p;P.dirty=false;P.fyText=null;if(P.data)P.draft=mkDraft(P.data);syncPage();render()
 }
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.nav a[data-nav="graphs"],.nav a[data-nav="plan"]');if(a)setPage(a.getAttribute('data-nav'))});
 function loadLive(first){
