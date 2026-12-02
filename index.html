@@ -1273,8 +1273,8 @@ function renderPlan(){
     kpi('Actual to date',money(c.aSum),c.n+' of 12 months reported')+
     kpi('Achievement',c.tRep?pct(c.aSum/c.tRep):'–','vs target for reported months<br>'+money(c.aSum-c.tRep)+' gap')+
     kpi('Balance to target',money(c.bal),c.left?('Needs '+money(c.bal/c.left)+' per remaining month'):'All months reported')+'</div>';
-  if(ed)h+='<div class="savebar"><button class="btn primary" id="plSave"'+((!P.dirty||!c.ok||P.saving)?' disabled':'')+'>'+(P.saving?'Saving…':'Save plan')+'</button><button class="btn" id="plDiscard"'+(P.dirty&&!P.saving?'':' disabled')+'>Discard changes</button><span class="sub">'+(c.ok?(P.dirty?'Unsaved changes':'Type monthly targets and actuals. Yellow cells are actuals.'):'Fix the highlighted cells to save.')+'</span></div>';
-  else h+='<div class="sub" style="margin-bottom:12px">View only. An admin edits targets and actuals.</div>';
+  if(ed)h+='<div class="savebar"><button class="btn primary" id="plSave"'+((!P.dirty||!c.ok||P.saving)?' disabled':'')+'>'+(P.saving?'Saving…':'Save plan')+'</button><button class="btn" id="plDiscard"'+(P.dirty&&!P.saving?'':' disabled')+'>Discard changes</button><button class="btn" id="plExport">Export to Excel</button><span class="sub">'+(c.ok?(P.dirty?'Unsaved changes':'Type monthly targets and actuals. Yellow cells are actuals.'):'Fix the highlighted cells to save.')+'</span></div>';
+  else h+='<div class="savebar"><button class="btn" id="plExport">Export to Excel</button><span class="sub">View only. An admin edits targets and actuals.</span></div>';
   // monthly table
   var head='<tr><th></th>'+MN.map(function(x){return'<th>'+x+'</th>'}).join('')+'<th>Total</th></tr>';
   function row(label,cells,total,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+label+'</td>'+cells.join('')+'<td>'+(total==null?'':total)+'</td></tr>'}
@@ -1323,6 +1323,7 @@ function renderPlan(){
     if(k==='week1')P.draft.week1=v;else if(k==='weeks')P.draft.weeks=v;else P.draft.months[+k.slice(1)][k[0]]=v;
     P.dirty=true;renderPlan()}});
   var s=$('#plSave');if(s)s.onclick=savePlan;
+  var ex=$('#plExport');if(ex)ex.onclick=exportPlan;
   var d=$('#plDiscard');if(d)d.onclick=function(){P.fyText=null;P.draft=mkDraft(P.data);P.dirty=false;renderPlan()};
   var rn=$('#plRenew');if(rn)rn.onchange=function(){P.renew=rn.checked;renderPlan()}
 }
@@ -1337,6 +1338,92 @@ function applyFy(){
   n.forEach(function(x,i){P.draft.months[i].t=String(x)});
   P.fyText=null;P.dirty=true;renderPlan();
   toast('Monthly targets rescaled to '+money(v)+'. Press Save plan to keep it.')
+}
+function exportPlan(){
+  if(!P.data||!P.draft)return;
+  var c=planCalc();
+  if(!c.ok){toast('Fix the highlighted cells before exporting.');return}
+  var CUR='"$"#,##0.00',PC='0.0%',DT='d mmm yyyy',COLS='BCDEFGHIJKLM';
+  function serial(d){return Math.round(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())/86400000)+25569}
+  function num(v,z,f){var o={t:'n',v:v};if(z)o.z=z;if(f)o.f=f;return o}
+  function str(v){return{t:'s',v:v}}
+  function fx(f,v,z){return(v===''||v==null)?{t:'s',v:'',f:f}:num(v,z,f)}
+  var ws={},R=0;
+  function put(ref,cell){ws[ref]=cell;var m=/^([A-Z]+)(\d+)$/.exec(ref);R=Math.max(R,+m[2])}
+  var now=new Date(),stamp=now.getDate()+' '+MN[now.getMonth()]+' '+now.getFullYear();
+  put('A1',str('Challenger '+P.year+' Sales Plan'));
+  put('A2',str('Exported '+stamp+(P.dirty?' (includes unsaved changes)':'')));
+  MN.forEach(function(m,i){put(COLS[i]+'4',str(m))});put('N4',str('Total'));
+  var L=['Target','Actual','Actual vs target','Actual % of target','Cumulative target','Cumulative actual','Cumulative vs target','Weekly PO target x weeks'];
+  L.forEach(function(l,i){put('A'+(5+i),str(l))});
+  var ct=0,ca=0;
+  for(var i=0;i<12;i++){
+    var col=COLS[i],t=c.t[i],a=c.a[i];ct+=t;if(a!=null)ca+=a;
+    put(col+'5',num(t,CUR));
+    if(a!=null)put(col+'6',num(a,CUR));
+    put(col+'7',fx('IF('+col+'6="","",'+col+'6-'+col+'5)',a==null?'':a-t,CUR));
+    put(col+'8',fx('IF(OR('+col+'6="",'+col+'5=0),"",'+col+'6/'+col+'5)',(a==null||!t)?'':a/t,PC));
+    put(col+'9',num(ct,CUR,'SUM($B5:'+col+'5)'));
+    put(col+'10',fx('IF('+col+'6="","",SUM($B6:'+col+'6))',a==null?'':ca,CUR));
+    put(col+'11',fx('IF('+col+'10="","",'+col+'10-'+col+'9)',a==null?'':ca-ct,CUR));
+    put(col+'12',num(c.wkIn[i]*c.wkT,CUR))
+  }
+  var wkTot=c.wkIn.reduce(function(x,y){return x+y},0)*c.wkT;
+  put('N5',num(c.fy,CUR,'SUM(B5:M5)'));put('N6',num(c.aSum,CUR,'SUM(B6:M6)'));
+  put('N7',num(c.aSum-c.tRep,CUR,'N6-SUMPRODUCT((B6:M6<>"")*B5:M5)'));
+  put('N8',fx('IF(N6=0,"",N6/SUMPRODUCT((B6:M6<>"")*B5:M5))',(c.n&&c.tRep)?c.aSum/c.tRep:'',PC));
+  put('N12',num(wkTot,CUR,'SUM(B12:M12)'));
+  var S0=[['Full-year target',num(c.fy,CUR,'N5')],['Months reported',num(c.n,'0','COUNT(B6:M6)')],
+    ['Target for months reported',num(c.tRep,CUR,'SUMPRODUCT((B6:M6<>"")*B5:M5)')],['Actual for months reported',num(c.aSum,CUR,'N6')],
+    ['Actual vs target (reported)',num(c.aSum-c.tRep,CUR,'B18-B17')],['Achievement %',fx('IF(B17=0,"",B18/B17)',c.tRep?c.aSum/c.tRep:'',PC)],
+    ['Balance to full-year target',num(c.bal,CUR,'B15-B18')],['Months remaining',num(c.left,'0','12-B16')],
+    ['Required sales per remaining month',fx('IF(B22=0,"",B21/B22)',c.left?c.bal/c.left:'',CUR)]];
+  put('A14',str('Plan summary'));
+  S0.forEach(function(r,i){put('A'+(15+i),str(r[0]));put('B'+(15+i),r[1])});
+  put('A25',str('Weekly PO target ('+c.weeks+' weeks, full-year target / '+c.weeks+')'));put('B25',num(c.wkT,CUR,'B15/'+c.weeks));
+  var r0=27;
+  if(c.con){
+    put('A'+r0,str('Concession (investment cost)'+(P.renew?': contracts assumed to renew at the same fee':': fees stop after each contract end date')));
+    r0++;MN.forEach(function(m,i){put(COLS[i]+r0,str(m))});put('N'+r0,str('Total'));
+    var rc=r0+1,rp=r0+2,rq=r0+3;
+    put('A'+rc,str('Concession cost'));put('A'+rp,str('% of target sales'));put('A'+rq,str('% of actual sales'));
+    var sumC=0,sumCa=0;
+    for(var j=0;j<12;j++){var cl=COLS[j],a2=c.a[j];sumC+=c.con[j];if(a2!=null)sumCa+=c.con[j];
+      put(cl+rc,num(c.con[j],CUR));
+      put(cl+rp,fx('IF('+cl+'5=0,"",'+cl+rc+'/'+cl+'5)',c.t[j]?c.con[j]/c.t[j]:'',PC));
+      put(cl+rq,fx('IF('+cl+'6="","",IF('+cl+'6=0,"",'+cl+rc+'/'+cl+'6))',(a2==null||!a2)?'':c.con[j]/a2,PC))}
+    put('N'+rc,num(sumC,CUR,'SUM(B'+rc+':M'+rc+')'));
+    put('N'+rp,fx('IF(N5=0,"",N'+rc+'/N5)',c.fy?sumC/c.fy:'',PC));
+    put('N'+rq,fx('IF(N6=0,"",SUMPRODUCT((B6:M6<>"")*B'+rc+':M'+rc+')/N6)',c.aSum?sumCa/c.aSum:'',PC));
+    r0=rq
+  }
+  ws['!ref']='A1:N'+Math.max(R,r0);
+  ws['!cols']=[{wch:36}].concat(COLS.split('').map(function(){return{wch:14}}),[{wch:16}]);
+  var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Sales plan');
+  var w2={};
+  ['Week','PO week start','Week end','Weekly target','Cumulative target'].forEach(function(h,i){w2['ABCDE'[i]+'1']=str(h)});
+  c.rows.forEach(function(r,i){var n=i+2;
+    w2['A'+n]=num(r.n,'0');w2['B'+n]=num(serial(r.s),DT);w2['C'+n]=num(serial(r.e),DT);
+    w2['D'+n]=num(c.wkT,CUR,"'Sales plan'!$B$25");w2['E'+n]=num(r.cum,CUR,'SUM($D$2:D'+n+')')});
+  var last=c.rows.length+1;
+  w2['A'+(last+1)]=str('Total');w2['D'+(last+1)]=num(c.wkT*c.rows.length,CUR,'SUM(D2:D'+last+')');
+  w2['!ref']='A1:E'+(last+1);w2['!cols']=[{wch:8},{wch:16},{wch:16},{wch:16},{wch:18}];
+  XLSX.utils.book_append_sheet(wb,w2,'Weekly PO target');
+  if(c.con){
+    var w3={},cons=P.data.concessions;
+    ['Brand','Outlet','Monthly fee','Contract end date'].concat(MN,['Total']).forEach(function(h,i){w3[XLSX.utils.encode_col(i)+'1']=str(h)});
+    cons.forEach(function(x,i){var n=i+2,fee=Number(x.fee)||0,tot=0;
+      w3['A'+n]=str(x.brand);w3['B'+n]=str(x.outlet);w3['C'+n]=num(fee,CUR);
+      if(x.end_date){var q=x.end_date.split('-');w3['D'+n]=num(serial(new Date(Date.UTC(+q[0],+q[1]-1,+q[2]))),DT)}else w3['D'+n]=str('No end date');
+      for(var m=0;m<12;m++){var me=isoDate(new Date(Date.UTC(P.year,m+1,0))),v=(P.renew||!x.end_date||x.end_date>=me)?fee:0;tot+=v;w3[XLSX.utils.encode_col(4+m)+n]=num(v,CUR)}
+      w3['Q'+n]=num(tot,CUR,'SUM(E'+n+':P'+n+')')});
+    var ln=cons.length+1,tn=ln+1;w3['A'+tn]=str('Total');
+    for(var k=4;k<=16;k++){var cc=XLSX.utils.encode_col(k),sm=0;for(var r2=2;r2<=ln;r2++)sm+=w3[cc+r2].v;w3[cc+tn]=num(sm,CUR,'SUM('+cc+'2:'+cc+ln+')')}
+    w3['!ref']='A1:Q'+tn;w3['!cols']=[{wch:10},{wch:18},{wch:13},{wch:18}].concat(MN.map(function(){return{wch:12}}),[{wch:14}]);
+    XLSX.utils.book_append_sheet(wb,w3,'Concession');
+  }
+  var pad=function(n){return(n<10?'0':'')+n};
+  deliver(XLSX.write(wb,{type:'array',bookType:'xlsx'}),'Challenger_'+P.year+'_Sales_Plan_'+now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate())+'.xlsx')
 }
 function loadPlan(){
   P.loading=true;P.err='';renderPlan();
