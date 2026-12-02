@@ -228,7 +228,8 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 .plan .setrow input{border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:5px 7px}
 .plan .savebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
 .plan .wkscroll{max-height:440px;overflow:auto}
-@media (max-width:760px){.plan .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.plan .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.plan .kpi{padding:12px}.plan .kpi .v{font-size:21px;overflow-wrap:anywhere}}
+@media (max-width:760px){.nav{overflow-x:auto;padding:0 12px;gap:4px}.nav a,.nav .org,.nav .logo{flex:none;white-space:nowrap}.nav a{padding-left:10px;padding-right:10px}}
 </style></head><body><div class="nav"><span class="logo"><img src="logo-murano.png" alt="Murano"><span>Analytics</span></span><span class="org">Challenger</span>
 <a class="on" data-nav="graphs">Graphs</a><a data-nav="plan">Sales plan</a><a data-nav="imp">Data input</a><a data-nav="exp">Export</a><span class="sp"></span><span class="ic">?</span><span class="ic">&#8962;</span></div>
 
