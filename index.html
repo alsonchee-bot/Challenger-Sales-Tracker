@@ -212,8 +212,25 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 .uinfo{min-width:0}.uact{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.uform{display:flex;gap:6px;flex-wrap:wrap}.uform .uin{width:200px;padding:6px 8px;font-size:14px}
 .ugrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 @media (max-width:520px){.ugrid{grid-template-columns:minmax(0,1fr)}}
+/* ---- 2027 sales plan ---- */
+.plan .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.plan table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.plan th,.plan td{padding:6px 10px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap;font-size:13px}
+.plan th:first-child,.plan td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1}
+.plan thead th{color:var(--ink-3);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
+.plan tr.tot td{font-weight:600}
+.plan .neg{color:var(--crit)}.plan .pos{color:var(--good)}
+.plan input.in{width:100px;text-align:right;border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.plan input.in.bad{border-color:var(--crit);background:var(--crit-soft)}
+.plan input.in.act{background:var(--warn-soft)}
+.plan .setrow{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end}
+.plan .setrow label{display:block;color:var(--ink-3);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.plan .setrow input{border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:5px 7px}
+.plan .savebar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.plan .wkscroll{max-height:440px;overflow:auto}
+@media (max-width:760px){.plan .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><div class="nav"><span class="logo"><img src="logo-murano.png" alt="Murano"><span>Analytics</span></span><span class="org">Challenger</span>
-<a class="on">Graphs</a><a data-nav="imp">Data input</a><a data-nav="exp">Export</a><span class="sp"></span><span class="ic">?</span><span class="ic">&#8962;</span></div>
+<a class="on" data-nav="graphs">Graphs</a><a data-nav="plan">Sales plan</a><a data-nav="imp">Data input</a><a data-nav="exp">Export</a><span class="sp"></span><span class="ic">?</span><span class="ic">&#8962;</span></div>
 
 <div class="wrap">
   <div class="top">
@@ -244,7 +261,7 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 <script>
 (function(){
 'use strict';
-var S={all:[],brand:null,wantBrand:null,view:'overview',q:'',b:{metric:'soh',group:'outlet',type:'column',top:'10',order:'desc'},weeks:[],sel:null,outlet:null,heat:'soh',sortKey:'soh',sortDir:-1,skuSort:'soh',skuDir:-1,ssSel:{},ssOpen:null,ssSort:'stT',ssDir:-1,db:null,col:null,staged:[],confirmDel:null,loaded:false};
+var S={page:'graphs',all:[],brand:null,wantBrand:null,view:'overview',q:'',b:{metric:'soh',group:'outlet',type:'column',top:'10',order:'desc'},weeks:[],sel:null,outlet:null,heat:'soh',sortKey:'soh',sortDir:-1,skuSort:'soh',skuDir:-1,ssSel:{},ssOpen:null,ssSort:'stT',ssDir:-1,db:null,col:null,staged:[],confirmDel:null,loaded:false};
 var $=function(s){return document.querySelector(s)};
 function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function fmt(n){return n==null||isNaN(n)?'–':Math.round(n).toLocaleString('en-US')}
@@ -371,6 +388,7 @@ function spark(vals,color){
 /* ---------- render ---------- */
 function render(){
   var m=$('#main');
+  if(S.page==='plan'){renderPlan();return}
   $('#btnExport').disabled=!S.all.length;
   if(!S.loaded){m.innerHTML='<div class="panel"><div class="empty">Loading saved weeks…</div></div>';return}
   if(!S.all.length){
@@ -1085,7 +1103,7 @@ var sb=(function(){
     profile:function(){return PROF},
     stop:function(){clearInterval(pollT);pollT=null},
     lock:function(note){
-      api.stop();api.started=false;save(null);PROF=null;S.all=[];S.weeks=[];S.loaded=false;LIVE.raw='';
+      api.stop();api.started=false;save(null);PROF=null;S.page='graphs';P.data=null;P.draft=null;P.loaded=false;P.err='';P.dirty=false;syncPage();S.all=[];S.weeks=[];S.loaded=false;LIVE.raw='';
       var ub=$('#userBox');if(ub)ub.hidden=true;var b=$('#storeBadge');if(b)b.hidden=true;
       var d=$('#usrDlg');if(d)d.hidden=true;var ip=$('#importPanel');if(ip)ip.hidden=true;
       try{render()}catch(e){}
@@ -1198,6 +1216,137 @@ var sb=(function(){
   return api
 })();
 function liveBadge(){var bl=brands().length;badge(LIVE.off?'Live data unavailable':('Live data · '+S.all.length+' weeks, '+bl+' brand'+(bl===1?'':'s')))}
+/* ---------- 2027 sales plan (admin edits, signed-in users view) ---------- */
+var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var P={year:2027,loading:false,data:null,draft:null,err:'',dirty:false,saving:false,renew:true};
+function money(n){return n==null||!isFinite(n)?'–':(n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-US')}
+function sgn(n){return n==null||!isFinite(n)?'':(n<0?' neg':(n>0?' pos':''))}
+function pnum(s){var t=String(s==null?'':s).replace(/[$,\s]/g,'');if(t==='')return null;var v=Number(t);return isFinite(v)?v:NaN}
+function isoDate(d){return d.toISOString().slice(0,10)}
+function addDays(iso,n){var p=String(iso).split('-'),d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));d.setUTCDate(d.getUTCDate()+n);return d}
+function dlabel(d){return d.getUTCDate()+' '+MN[d.getUTCMonth()]+' '+d.getUTCFullYear()}
+function mkDraft(d){
+  var ms=[];for(var i=1;i<=12;i++){var r=(d.months||[]).filter(function(x){return x.month===i})[0]||{};
+    ms.push({t:r.target==null?'':String(r.target),a:r.actual==null?'':String(r.actual)})}
+  return{week1:d.week1_start,weeks:String(d.weeks),months:ms}
+}
+function planCalc(){
+  var d=P.draft,c={bad:{},ok:true,t:[],a:[],fy:0,aSum:0,n:0,tRep:0};
+  var wk=pnum(d.weeks);if(wk===null||isNaN(wk)||wk<1||wk>53||wk%1){c.bad.weeks=1;c.ok=false;wk=52}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d.week1||'')){c.bad.week1=1;c.ok=false}
+  d.months.forEach(function(m,i){
+    var t=pnum(m.t),a=pnum(m.a);
+    if(t!==null&&(isNaN(t)||t<0)){c.bad['t'+i]=1;c.ok=false;t=0}
+    if(a!==null&&(isNaN(a)||a<0)){c.bad['a'+i]=1;c.ok=false;a=null}
+    t=t||0;c.t.push(t);c.a.push(a);c.fy+=t;
+    if(a!==null){c.aSum+=a;c.n++;c.tRep+=t}
+  });
+  c.weeks=wk;c.wkT=c.fy/wk;
+  c.rows=[];var cum=0;
+  if(!c.bad.week1)for(var i=0;i<wk;i++){var s=addDays(d.week1,7*i);cum+=c.wkT;c.rows.push({n:i+1,s:s,e:addDays(d.week1,7*i+6),cum:cum})}
+  c.wkIn=[];for(var m=0;m<12;m++)c.wkIn.push(0);
+  c.rows.forEach(function(r){if(r.s.getUTCFullYear()===P.year)c.wkIn[r.s.getUTCMonth()]++});
+  c.con=null;
+  var cons=P.data&&P.data.concessions;
+  if(cons){c.con=[];for(var m2=0;m2<12;m2++){var me=isoDate(new Date(Date.UTC(P.year,m2+1,0))),sum=0;
+    cons.forEach(function(x){if(P.renew||!x.end_date||x.end_date>=me)sum+=Number(x.fee)||0});c.con.push(sum)}}
+  c.bal=c.fy-c.aSum;c.left=12-c.n;
+  return c
+}
+function renderPlan(){
+  var m=$('#main');
+  if(!sb.started){m.innerHTML='';return}
+  if(P.loading){m.innerHTML='<div class="panel"><div class="empty">Loading sales plan…</div></div>';return}
+  if(P.err){m.innerHTML='<div class="panel"><div class="empty">'+esc(P.err)+'<div style="margin-top:12px"><button class="btn" id="plRetry">Try again</button></div></div></div>';$('#plRetry').onclick=loadPlan;return}
+  if(!P.data){
+    if(P.loaded){m.innerHTML='<div class="panel"><div class="empty">No sales plan has been set up for '+P.year+' yet. Run <span class="mono">sql/2027-sales-plan.sql</span> in Supabase.</div></div>';return}
+    loadPlan();return
+  }
+  var ed=!!P.data.can_edit,c=planCalc(),h='<div class="plan">';
+  h+='<div class="kpis" style="margin-bottom:12px">'+
+    kpi('Full-year target',money(c.fy),c.weeks+' PO weeks · '+money(c.wkT)+' per week')+
+    kpi('Actual to date',money(c.aSum),c.n+' of 12 months reported')+
+    kpi('Achievement',c.tRep?pct(c.aSum/c.tRep):'–','vs target for reported months<br>'+money(c.aSum-c.tRep)+' gap')+
+    kpi('Balance to target',money(c.bal),c.left?('Needs '+money(c.bal/c.left)+' per remaining month'):'All months reported')+'</div>';
+  if(ed)h+='<div class="savebar"><button class="btn primary" id="plSave"'+((!P.dirty||!c.ok||P.saving)?' disabled':'')+'>'+(P.saving?'Saving…':'Save plan')+'</button><button class="btn" id="plDiscard"'+(P.dirty&&!P.saving?'':' disabled')+'>Discard changes</button><span class="sub">'+(c.ok?(P.dirty?'Unsaved changes':'Type monthly targets and actuals. Yellow cells are actuals.'):'Fix the highlighted cells to save.')+'</span></div>';
+  else h+='<div class="sub" style="margin-bottom:12px">View only. An admin edits targets and actuals.</div>';
+  // monthly table
+  var head='<tr><th></th>'+MN.map(function(x){return'<th>'+x+'</th>'}).join('')+'<th>Total</th></tr>';
+  function row(label,cells,total,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+label+'</td>'+cells.join('')+'<td>'+(total==null?'':total)+'</td></tr>'}
+  function inp(k,v,bad,act){return'<td><input class="in'+(bad?' bad':'')+(act?' act':'')+'" data-k="'+k+'" inputmode="decimal" autocomplete="off" value="'+esc(v)+'" aria-label="'+esc(k)+'"></td>'}
+  var tRow=[],aRow=[],vRow=[],pRow=[],ctRow=[],caRow=[],cvRow=[],wRow=[],cnRow=[],cpRow=[],cqRow=[],ct=0,ca=0,anyA=false;
+  for(var i=0;i<12;i++){
+    ct+=c.t[i];var a=c.a[i];
+    tRow.push(ed?inp('t'+i,P.draft.months[i].t,c.bad['t'+i],false):'<td>'+money(c.t[i])+'</td>');
+    aRow.push(ed?inp('a'+i,P.draft.months[i].a,c.bad['a'+i],true):'<td>'+(a==null?'':money(a))+'</td>');
+    vRow.push('<td class="'+sgn(a==null?null:a-c.t[i]).trim()+'">'+(a==null?'':money(a-c.t[i]))+'</td>');
+    pRow.push('<td>'+(a==null||!c.t[i]?'':pct(a/c.t[i]))+'</td>');
+    ctRow.push('<td>'+money(ct)+'</td>');
+    if(a!=null){ca+=a;anyA=true}
+    caRow.push('<td>'+(a==null?'':money(ca))+'</td>');
+    cvRow.push('<td class="'+sgn(a==null?null:ca-ct).trim()+'">'+(a==null?'':money(ca-ct))+'</td>');
+    wRow.push('<td>'+money(c.wkIn[i]*c.wkT)+'</td>');
+    if(c.con){cnRow.push('<td>'+money(c.con[i])+'</td>');cpRow.push('<td>'+(c.t[i]?pct(c.con[i]/c.t[i]):'')+'</td>');cqRow.push('<td>'+(a==null||!a?'':pct(c.con[i]/a))+'</td>')}
+  }
+  h+='<section class="panel" style="margin-bottom:12px"><header><h2>'+P.year+' monthly target vs actual</h2><span class="sub">Challenger</span></header><div class="body tbl"><table><thead>'+head+'</thead><tbody>'+
+    row('Target',tRow,money(c.fy),'tot')+row('Actual',aRow,anyA?money(c.aSum):'','tot')+
+    row('Actual vs target',vRow,c.n?money(c.aSum-c.tRep):'')+
+    row('Actual % of target',pRow,c.n&&c.tRep?pct(c.aSum/c.tRep):'')+
+    row('Cumulative target',ctRow,'')+row('Cumulative actual',caRow,'')+row('Cumulative vs target',cvRow,'')+
+    row('Weekly PO target × weeks',wRow,money(c.rows.reduce(function(s,r){return s+(r.s.getUTCFullYear()===P.year?c.wkT:0)},0)))+
+    '</tbody></table><div class="sub" style="margin-top:8px">Weeks are counted in the month their PO week starts, so months with five weeks show a higher weekly total than their monthly target.</div></div></section>';
+  if(c.con){
+    var cs=c.con.reduce(function(s,x){return s+x},0);
+    h+='<section class="panel" style="margin-bottom:12px"><header><h2>Concession (investment cost)</h2><label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="plRenew"'+(P.renew?' checked':'')+'> Assume contracts renew at the same fee</label></header><div class="body tbl"><table><thead>'+head+'</thead><tbody>'+
+      row('Concession cost',cnRow,money(cs),'tot')+row('% of target sales',cpRow,c.fy?pct(cs/c.fy):'')+row('% of actual sales',cqRow,c.aSum?pct(c.con.reduce(function(s,x,i){return s+(c.a[i]!=null?x:0)},0)/c.aSum):'')+
+      '</tbody></table><div class="sub" style="margin-top:8px">From the concessions table ('+P.data.concessions.length+' stores). Unticked: a fee stops after the month its end date falls in; stores with no end date are charged all year. Admins only.</div></div></section>'}
+  // weekly
+  h+='<section class="panel"><header><h2>Weekly PO target</h2><span class="sub">'+c.weeks+' weeks, Monday to Sunday · full-year target ÷ '+c.weeks+'</span></header><div class="body">'+
+    '<div class="setrow" style="margin-bottom:12px"><div><label for="plW1">Week 1 start (Monday)</label>'+(ed?'<input type="date" id="plW1" data-k="week1" class="in'+(c.bad.week1?' bad':'')+'" style="width:auto;text-align:left" value="'+esc(P.draft.week1)+'">':'<b>'+esc(c.rows.length?dlabel(c.rows[0].s):'')+'</b>')+'</div>'+
+    '<div><label for="plWk">PO weeks</label>'+(ed?'<input id="plWk" data-k="weeks" class="in'+(c.bad.weeks?' bad':'')+'" style="width:70px" inputmode="numeric" value="'+esc(P.draft.weeks)+'">':'<b>'+c.weeks+'</b>')+'</div>'+
+    '<div><label>Weekly PO target</label><b>'+money(c.wkT)+'</b></div></div>'+
+    '<div class="wkscroll tbl"><table><thead><tr><th>Week</th><th>PO week start</th><th>Week end</th><th>Weekly target</th><th>Cumulative target</th></tr></thead><tbody>'+
+    c.rows.map(function(r){return'<tr><td>'+r.n+'</td><td>'+dlabel(r.s)+'</td><td>'+dlabel(r.e)+'</td><td>'+money(c.wkT)+'</td><td>'+money(r.cum)+'</td></tr>'}).join('')+
+    '</tbody></table></div></div></section></div>';
+  var fk=document.activeElement&&document.activeElement.getAttribute&&document.activeElement.getAttribute('data-k'),ss=null;
+  if(fk){try{ss=document.activeElement.selectionStart}catch(e){}}
+  m.innerHTML=h;
+  if(fk){var el=m.querySelector('[data-k="'+fk+'"]');if(el){el.focus();try{if(ss!=null)el.setSelectionRange(ss,ss)}catch(e){}}}
+  m.querySelectorAll('input[data-k]').forEach(function(el){el.oninput=function(){
+    var k=el.getAttribute('data-k'),v=el.value;
+    if(k==='week1')P.draft.week1=v;else if(k==='weeks')P.draft.weeks=v;else P.draft.months[+k.slice(1)][k[0]]=v;
+    P.dirty=true;renderPlan()}});
+  var s=$('#plSave');if(s)s.onclick=savePlan;
+  var d=$('#plDiscard');if(d)d.onclick=function(){P.draft=mkDraft(P.data);P.dirty=false;renderPlan()};
+  var rn=$('#plRenew');if(rn)rn.onchange=function(){P.renew=rn.checked;renderPlan()}
+}
+function loadPlan(){
+  P.loading=true;P.err='';renderPlan();
+  return sb.rpc('get_sales_plan',{p_year:P.year}).then(function(d){
+    P.loaded=true;P.data=d||null;P.draft=d?mkDraft(d):null;P.dirty=false;P.loading=false;renderPlan()
+  }).catch(function(e){P.loading=false;P.err=(e&&e.message)||'Could not load the sales plan.';renderPlan()})
+}
+function savePlan(){
+  var c=planCalc();if(!c.ok||P.saving)return;
+  P.saving=true;renderPlan();
+  var ms=P.draft.months.map(function(m,i){var a=pnum(m.a);return{month:i+1,target:pnum(m.t)||0,actual:a}});
+  sb.rpc('save_sales_plan',{p_year:P.year,p_week1_start:P.draft.week1,p_weeks:c.weeks,p_months:ms}).then(function(){
+    P.saving=false;toast('Sales plan saved');return loadPlan()
+  }).catch(function(e){P.saving=false;toast((e&&e.message)||'Could not save.');renderPlan()})
+}
+function syncPage(){
+  var on=S.page==='plan';
+  document.querySelectorAll('.nav a[data-nav="graphs"],.nav a[data-nav="plan"]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-nav')===(on?'plan':'graphs'))});
+  ['btnImport','btnExport','storeBadge'].forEach(function(id){var b=$('#'+id);if(b)b.style.display=on?'none':''});
+  var h=document.querySelector('.top h1');if(h)h.textContent=on?'Challenger '+P.year+' Sales Plan':'Murano Sell-Thru Tracker';
+  var sl=$('#subline');if(sl)sl.textContent=on?'Monthly target and actual sales, with the weekly PO target':'Weekly sell-thru and stock on hand by brand and outlet'
+}
+function setPage(p){
+  if(p===S.page)return;
+  if(S.page==='plan'&&P.dirty&&!window.confirm('You have unsaved changes to the sales plan. Leave without saving?'))return;
+  S.page=p;P.dirty=false;if(P.data)P.draft=mkDraft(P.data);syncPage();render()
+}
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.nav a[data-nav="graphs"],.nav a[data-nav="plan"]');if(a)setPage(a.getAttribute('data-nav'))});
 function loadLive(first){
   return sb.rpc('get_weeks',{}).then(function(a){
     if(!Array.isArray(a))throw new Error('bad response');

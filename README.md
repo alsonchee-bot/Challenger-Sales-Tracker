@@ -64,3 +64,9 @@ outlets in stock / at 0 / listed in the latest week. "Latest week" is each SKU's
 ## Users and sign-in
 
 Sign-in uses Supabase Auth (`auth.users`, passwords stored as bcrypt hashes). Usernames map to `<username>@sellthru.example.com`. `public.profiles` links each auth user to a username, display name, role (`admin` / `user`) and a `must_change_password` flag. Only admins can add users, reset passwords or remove users (RPC functions `admin_*`). Self sign-up is blocked by a trigger on `auth.users`. All sell-thru data is readable and writable only by signed-in users.
+
+## Sales plan (Challenger 2027)
+
+The **Sales plan** tab shows the Challenger monthly target vs actual, the 52-week PO target, and (admins only) concession cost. Any signed-in user can view; only an admin can edit.
+
+Before the tab works, run `sql/2027-sales-plan.sql` once in the Supabase SQL editor. It creates `sales_plan_settings` and `sales_plan_months` (locked tables, access only through `get_sales_plan` and `save_sales_plan`) and seeds 2027. The seeded monthly targets are placeholders copied from 2026: replace them in the app.
