@@ -219,7 +219,8 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 .plan th:first-child,.plan td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1}
 .plan thead th{color:var(--ink-3);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
 .plan tr.tot td{font-weight:600}
-.plan .neg{color:var(--crit)}.plan .pos{color:var(--good)}
+.plan table.cl th:nth-child(2),.plan table.cl td:nth-child(2),.plan table.cl th:nth-child(5),.plan table.cl td:nth-child(5){text-align:left}
+.plan .warn{color:var(--warn,#b45309);font-weight:600}.plan .neg{color:var(--crit)}.plan .pos{color:var(--good)}
 .plan input.in{width:100px;text-align:right;border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:4px 6px;font-variant-numeric:tabular-nums}
 .plan input.in.bad{border-color:var(--crit);background:var(--crit-soft)}
 .plan input.in.act{background:var(--warn-soft)}
@@ -1304,7 +1305,7 @@ function renderPlan(){
     var cs=c.con.reduce(function(s,x){return s+x},0);
     h+='<section class="panel" style="margin-bottom:12px"><header><h2>Concession (investment cost)</h2><label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="plRenew"'+(P.renew?' checked':'')+'> Assume contracts renew at the same fee</label></header><div class="body tbl"><table><thead>'+head+'</thead><tbody>'+
       row('Concession cost',cnRow,money(cs),'tot')+row('% of target sales',cpRow,c.fy?pct(cs/c.fy):'')+row('% of actual sales',cqRow,c.aSum?pct(c.con.reduce(function(s,x,i){return s+(c.a[i]!=null?x:0)},0)/c.aSum):'')+
-      '</tbody></table><div class="sub" style="margin-top:8px">From the concessions table ('+P.data.concessions.length+' stores). Unticked: a fee stops after the month its end date falls in; stores with no end date are charged all year. Admins only.</div></div></section>'}
+      '</tbody></table><div class="sub" style="margin-top:8px">From the concessions table ('+P.data.concessions.length+' stores). Unticked: a fee stops after the month its end date falls in; stores with no end date are charged all year. Admins only.</div>'+concessionList()+'</div></section>'}
   // weekly
   h+='<section class="panel"><header><h2>Weekly PO target</h2><span class="sub">'+c.weeks+' weeks, Monday to Sunday · full-year target ÷ '+c.weeks+'</span></header><div class="body">'+
     '<div class="setrow" style="margin-bottom:12px"><div><label for="plW1">Week 1 start (Monday)</label>'+(ed?'<input type="date" id="plW1" data-k="week1" class="in'+(c.bad.week1?' bad':'')+'" style="width:auto;text-align:left" value="'+esc(P.draft.week1)+'">':'<b>'+esc(c.rows.length?dlabel(c.rows[0].s):'')+'</b>')+'</div>'+
@@ -1338,6 +1339,20 @@ function applyFy(){
   n.forEach(function(x,i){P.draft.months[i].t=String(x)});
   P.fyText=null;P.dirty=true;renderPlan();
   toast('Monthly targets rescaled to '+money(v)+'. Press Save plan to keep it.')
+}
+function concessionList(){
+  var cons=P.data.concessions||[],now=new Date(),today=Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()),tot=0,tot27=0;
+  var rows=cons.map(function(x){
+    var fee=Number(x.fee)||0,y=0;
+    for(var m=0;m<12;m++){var me=isoDate(new Date(Date.UTC(P.year,m+1,0)));if(P.renew||!x.end_date||x.end_date>=me)y+=fee}
+    tot+=fee;tot27+=y;
+    var st,cls='';
+    if(!x.end_date){st='No end date';cls=' neg'}
+    else{var q=x.end_date.split('-'),days=Math.round((Date.UTC(+q[0],+q[1]-1,+q[2])-today)/86400000);
+      if(days<0){st='Expired';cls=' neg'}else if(days<=90){st='Expires in '+days+' day'+(days===1?'':'s');cls=' warn'}else st='Active'}
+    return'<tr><td>'+esc(x.brand)+'</td><td>'+esc(x.outlet)+'</td><td>'+money(fee)+'</td><td>'+(x.end_date?dlabel(addDays(x.end_date,0)):'–')+'</td><td class="'+cls.trim()+'">'+st+'</td><td>'+money(y)+'</td></tr>'}).join('');
+  return'<div class="sub" style="margin:16px 0 6px"><b>All concessions</b> · '+cons.length+' outlets</div><table class="cl"><thead><tr><th>Brand</th><th>Outlet</th><th>Monthly fee</th><th>Expiry date</th><th>Status</th><th>'+P.year+' cost</th></tr></thead><tbody>'+rows+
+    '<tr class="tot"><td>Total</td><td></td><td>'+money(tot)+'</td><td></td><td></td><td>'+money(tot27)+'</td></tr></tbody></table><div class="sub" style="margin-top:8px">'+P.year+' cost follows the renewal tick box above. Status is flagged amber when a contract ends within 90 days, red when expired or no end date is recorded.</div>'
 }
 function exportPlan(){
   if(!P.data||!P.draft)return;
