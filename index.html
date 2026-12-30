@@ -220,6 +220,9 @@ body.locked{overflow:hidden}body.locked .nav,body.locked #main,body.locked #user
 .plan thead th{color:var(--ink-3);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
 .plan tr.tot td{font-weight:600}
 .plan table.cl th:nth-child(2),.plan table.cl td:nth-child(2),.plan table.cl th:nth-child(5),.plan table.cl td:nth-child(5){text-align:left}
+.plan input.in::placeholder{color:var(--ink-3);opacity:1}.plan .partial{color:var(--ink-3);font-style:italic}
+.plan .impbox{border:1px dashed var(--line);border-radius:8px;padding:14px;margin-bottom:12px}.plan .impbox.over{background:var(--warn-soft);border-color:var(--warn)}
+.plan table.pv td,.plan table.pv th{vertical-align:top}
 .plan .warn{color:var(--warn,#b45309);font-weight:600}.plan .neg{color:var(--crit)}.plan .pos{color:var(--good)}
 .plan input.in{width:100px;text-align:right;border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:4px 6px;font-variant-numeric:tabular-nums}
 .plan input.in.bad{border-color:var(--crit);background:var(--crit-soft)}
@@ -1108,7 +1111,7 @@ var sb=(function(){
     profile:function(){return PROF},
     stop:function(){clearInterval(pollT);pollT=null},
     lock:function(note){
-      api.stop();api.started=false;save(null);PROF=null;S.page='graphs';P.data=null;P.draft=null;P.loaded=false;P.err='';P.dirty=false;syncPage();S.all=[];S.weeks=[];S.loaded=false;LIVE.raw='';
+      api.stop();api.started=false;save(null);PROF=null;S.page='graphs';P.data=null;P.draft=null;P.loaded=false;P.err='';P.dirty=false;P.ns=null;P.nsErr='';P.imp=null;indexNs();syncPage();S.all=[];S.weeks=[];S.loaded=false;LIVE.raw='';
       var ub=$('#userBox');if(ub)ub.hidden=true;var b=$('#storeBadge');if(b)b.hidden=true;
       var d=$('#usrDlg');if(d)d.hidden=true;var ip=$('#importPanel');if(ip)ip.hidden=true;
       try{render()}catch(e){}
@@ -1223,7 +1226,7 @@ var sb=(function(){
 function liveBadge(){var bl=brands().length;badge(LIVE.off?'Live data unavailable':('Live data · '+S.all.length+' weeks, '+bl+' brand'+(bl===1?'':'s')))}
 /* ---------- 2027 sales plan (admin edits, signed-in users view) ---------- */
 var MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-var P={fyText:null,year:2027,loading:false,data:null,draft:null,err:'',dirty:false,saving:false,renew:true};
+var P={ns:null,nsErr:'',nsDay:{},nsWeeks:{},imp:null,fyText:null,year:2027,loading:false,data:null,draft:null,err:'',dirty:false,saving:false,renew:true};
 function money(n){return n==null||!isFinite(n)?'–':(n<0?'-':'')+'$'+Math.round(Math.abs(n)).toLocaleString('en-US')}
 function sgn(n){return n==null||!isFinite(n)?'':(n<0?' neg':(n>0?' pos':''))}
 function pnum(s){var t=String(s==null?'':s).replace(/[$,\s]/g,'');if(t==='')return null;var v=Number(t);return isFinite(v)?v:NaN}
@@ -1235,21 +1238,160 @@ function mkDraft(d){
     ms.push({t:r.target==null?'':String(r.target),a:r.actual==null?'':String(r.actual)})}
   return{week1:d.week1_start,weeks:String(d.weeks),months:ms}
 }
+/* ---- weekly net sales (goods received minus goods returned) ---- */
+function pad2(n){return(n<10?'0':'')+n}
+function mondayOf(iso){var d=addDays(iso,0),w=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-w);return isoDate(d)}
+function r2(n){return Math.round(n*100)/100}
+function indexNs(){
+  P.nsDay={};P.nsWeeks={};
+  if(!P.ns)return;
+  (P.ns.days||[]).forEach(function(x){var k=String(x.date).slice(0,10),o=P.nsDay[k]||(P.nsDay[k]={r:0,t:0});o.r+=Number(x.received)||0;o.t+=Number(x.returned)||0});
+  (P.ns.imports||[]).forEach(function(x){P.nsWeeks[String(x.week_start).slice(0,10)]=true})
+}
+function nsMonth(i){
+  var o={sum:0,any:false,done:false};if(!P.ns)return o;
+  var pre=P.year+'-'+pad2(i+1)+'-';
+  Object.keys(P.nsDay).forEach(function(k){if(k.indexOf(pre)===0){o.any=true;o.sum+=P.nsDay[k].r-P.nsDay[k].t}});
+  o.sum=r2(o.sum);
+  var first=pre+'01',last=pre+pad2(new Date(Date.UTC(P.year,i+1,0)).getUTCDate()),done=true;
+  for(var w=mondayOf(first);w<=last;w=isoDate(addDays(w,7)))if(!P.nsWeeks[w]){done=false;break}
+  o.done=done&&o.any;
+  return o
+}
+function nsWeek(s){ // s = Date (week start). null if that week has not been imported
+  var key=isoDate(s);if(!P.nsWeeks[key])return null;var net=0;
+  for(var k=0;k<7;k++){var o=P.nsDay[isoDate(addDays(key,k))];if(o)net+=o.r-o.t}
+  return r2(net)
+}
+function loadNs(){
+  var from=isoDate(addDays(P.year+'-01-01',-7)),to=(P.year+1)+'-01-10';
+  return sb.rpc('get_net_sales',{p_from:from,p_to:to}).then(function(d){
+    P.ns=d&&typeof d==='object'?d:null;P.nsErr=P.ns?'':'Net sales is not available.';indexNs();if(S.page==='plan')renderPlan()
+  }).catch(function(e){P.ns=null;P.nsErr=(e&&e.message)||'Net sales is not available.';indexNs();if(S.page==='plan')renderPlan()})
+}
+function parseDate(v){
+  if(typeof v==='number'&&isFinite(v)&&v>20000)return isoDate(new Date(Math.round((Math.floor(v)-25569)*86400000)));
+  if(v instanceof Date&&!isNaN(v))return v.getFullYear()+'-'+pad2(v.getMonth()+1)+'-'+pad2(v.getDate());
+  var s=String(v==null?'':v).trim(),m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if(m)return m[1]+'-'+m[2]+'-'+m[3];
+  m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/.exec(s);
+  if(m)return m[3]+'-'+pad2(+m[2])+'-'+pad2(+m[1]);
+  return null
+}
+function impParseSheet(rows,name){
+  var hdr=(rows[0]||[]).map(function(x){return String(x==null?'':x).trim().toLowerCase()});
+  function col(n){return hdr.indexOf(n)}
+  var kind=null,cd,cq;
+  if(col('grn_qty')>=0&&col('date_received')>=0){kind='receive';cd=col('date_received');cq=col('grn_qty')}
+  else if(col('trans_qty')>=0&&col('approve_date')>=0){kind='return';cd=col('approve_date');cq=col('trans_qty')}
+  var cp=col('unit_price'),cb=col('brand_id');
+  if(!kind||cp<0)return{kind:null,name:name};
+  var lines=[],skipped=0;
+  for(var i=1;i<rows.length;i++){
+    var r=rows[i]||[],dv=r[cd],q=r[cq],p=r[cp];
+    if((dv==null||dv==='')&&(q==null||q===''))continue; // blank or totals row
+    var date=parseDate(dv),qty=Number(q),pr=Number(p);
+    if(!date||q==null||q===''||!isFinite(qty)||p==null||p===''||!isFinite(pr)){skipped++;continue}
+    lines.push({date:date,brand:String(r[cb]==null?'':r[cb]).trim().toUpperCase()||'(NO BRAND)',qty:qty,val:qty*pr})
+  }
+  return{kind:kind,name:name,lines:lines,skipped:skipped}
+}
+function impBuild(parsed){
+  var warn=[],weeks={},names={receive:[],return:[]},skipped=0;
+  parsed.forEach(function(f){
+    if(!f.kind){warn.push('"'+f.name+'" is not a goods receive or goods return file, so it was ignored.');return}
+    names[f.kind].push(f.name);skipped+=f.skipped;
+    f.lines.forEach(function(l){
+      var ws=mondayOf(l.date),w=weeks[ws]||(weeks[ws]={start:ws,days:{},rl:0,tl:0,received:0,returned:0});
+      var key=l.date+'|'+l.brand,d=w.days[key]||(w.days[key]={date:l.date,brand:l.brand,received:0,returned:0,received_qty:0,returned_qty:0});
+      if(f.kind==='receive'){d.received+=l.val;d.received_qty+=l.qty;w.rl++;w.received+=l.val}
+      else{d.returned+=l.val;d.returned_qty+=l.qty;w.tl++;w.returned+=l.val}
+    })
+  });
+  var list=Object.keys(weeks).sort().map(function(k){var w=weeks[k];
+    w.days=Object.keys(w.days).sort().map(function(x){var d=w.days[x];d.received=r2(d.received);d.returned=r2(d.returned);return d});
+    w.received=r2(w.received);w.returned=r2(w.returned);w.net=r2(w.received-w.returned);return w});
+  if(!names.receive.length&&names.return.length)warn.push('No goods receive file chosen: goods received will be saved as $0 for these weeks.');
+  if(names.receive.length&&!names.return.length)warn.push('No goods return file chosen: goods returned will be saved as $0 for these weeks.');
+  if(skipped)warn.push(skipped+' line'+(skipped===1?'':'s')+' had a missing date, quantity or price and '+(skipped===1?'was':'were')+' skipped.');
+  if(list.length>1)warn.push('The files cover '+list.length+' weeks. Each week is saved separately.');
+  if(!list.length&&!warn.length)warn.push('No lines found in the files.');
+  return{weeks:list,warn:warn,receiveFile:names.receive.join(', ')||null,returnFile:names.return.join(', ')||null}
+}
+function impRead(files){
+  files=Array.prototype.slice.call(files||[]);if(!files.length)return;
+  P.imp={busy:true};renderPlan();
+  Promise.all(files.map(function(f){return new Promise(function(res){
+    var fr=new FileReader();
+    fr.onload=function(){try{var wb=XLSX.read(fr.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];
+      res(impParseSheet(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null}),f.name))}catch(e){res({kind:null,name:f.name})}};
+    fr.onerror=function(){res({kind:null,name:f.name})};
+    fr.readAsArrayBuffer(f)})})).then(function(parsed){P.imp={preview:impBuild(parsed)};renderPlan()})
+}
+function impGo(){
+  var pv=P.imp&&P.imp.preview;if(!pv||!pv.weeks.length||P.imp.saving)return;
+  P.imp.saving=true;renderPlan();
+  var i=0,done=0;
+  (function next(){
+    if(i>=pv.weeks.length){P.imp=null;toast('Imported '+done+' week'+(done===1?'':'s')+' of net sales');return loadNs()}
+    var w=pv.weeks[i++];
+    return sb.rpc('save_net_sales_week',{p_week_start:w.start,p_days:w.days,p_receive_file:pv.receiveFile,p_return_file:pv.returnFile,p_receive_lines:w.rl,p_return_lines:w.tl})
+      .then(function(){done++;return next()})
+  })().catch(function(e){P.imp.saving=false;toast((e&&e.message)||'Could not import.');loadNs()})
+}
+function delWeek(ws){
+  if(!window.confirm('Remove the imported net sales for the week starting '+dlabel(addDays(ws,0))+'? This cannot be undone.'))return;
+  sb.rpc('delete_net_sales_week',{p_week_start:ws}).then(function(){toast('Week removed');return loadNs()}).catch(function(e){toast((e&&e.message)||'Could not remove.')})
+}
+function netSalesPanel(c,ed){
+  var h='<section class="panel" style="margin-bottom:12px"><header><h2>Weekly net sales</h2><span class="sub">Goods received − goods returned, from Challenger\'s weekly files</span></header><div class="body">';
+  if(P.nsErr&&!P.ns){
+    return h+'<div class="sub">'+(ed?'Net sales import is not set up yet. Run <span class="mono">sql/net-sales-import.sql</span> in Supabase, then reload. ('+esc(P.nsErr)+')':'Net sales is not available yet.')+'</div></div></section>'}
+  if(!P.ns)return h+'<div class="sub">Loading…</div></div></section>';
+  if(ed){
+    h+='<div class="impbox" id="plDrop"><div style="margin-bottom:8px"><b>Import a week</b> · choose the goods receive and goods return Excel files together</div>'+
+      '<input type="file" id="plFiles" accept=".xlsx,.xls" multiple style="display:none"><button class="btn" id="plPick"'+(P.imp&&(P.imp.busy||P.imp.saving)?' disabled':'')+'>Choose files…</button> <span class="sub">or drop them here. Re-importing a week replaces it.</span>';
+    if(P.imp&&P.imp.busy)h+='<div class="sub" style="margin-top:10px">Reading files…</div>';
+    var pv=P.imp&&P.imp.preview;
+    if(pv){
+      h+=pv.warn.map(function(w){return'<div class="sub warn" style="margin-top:8px">'+esc(w)+'</div>'}).join('');
+      if(pv.weeks.length){
+        h+='<div class="tbl" style="margin-top:10px"><table class="pv"><thead><tr><th>Week</th><th>Goods received</th><th>Goods returned</th><th>Net sales</th><th>Weekly target</th><th>% of target</th><th>Note</th></tr></thead><tbody>'+
+        pv.weeks.map(function(w){
+          var tgt=null;c.rows.forEach(function(r){if(isoDate(r.s)===w.start)tgt=c.wkT});
+          var ex=(P.ns.imports||[]).filter(function(x){return String(x.week_start).slice(0,10)===w.start})[0];
+          var note=ex?'Replaces existing import (net '+money(Number(ex.received)-Number(ex.returned))+')':'New';
+          if(tgt==null)note+='. Not one of the '+P.year+' plan weeks: saved, and counted in months by date, but not in the weekly table';
+          return'<tr><td>'+dlabel(addDays(w.start,0))+' – '+dlabel(addDays(w.start,6))+'</td><td>'+money(w.received)+'<div class="sub">'+w.rl+' lines</div></td><td>'+money(w.returned)+'<div class="sub">'+w.tl+' lines</div></td><td><b>'+money(w.net)+'</b></td><td>'+(tgt==null?'–':money(tgt))+'</td><td>'+(tgt?pct(w.net/tgt):'–')+'</td><td style="white-space:normal;text-align:left">'+esc(note)+'</td></tr>'}).join('')+
+        '</tbody></table></div><div style="margin-top:10px"><button class="btn primary" id="plImpGo"'+(P.imp.saving?' disabled':'')+'>'+(P.imp.saving?'Importing…':'Import '+pv.weeks.length+' week'+(pv.weeks.length===1?'':'s'))+'</button> <button class="btn" id="plImpCancel"'+(P.imp.saving?' disabled':'')+'>Cancel</button></div>'}
+      else h+='<div style="margin-top:10px"><button class="btn" id="plImpCancel">Close</button></div>'}
+    h+='</div>'}
+  var imps=P.ns.imports||[];
+  h+='<div class="sub" style="margin:'+(ed?'4px':'0')+' 0 6px"><b>Imported weeks</b> · '+imps.length+'</div>';
+  if(!imps.length)h+='<div class="sub">No weeks imported yet.</div>';
+  else h+='<div class="wkscroll tbl" style="max-height:300px"><table class="pv"><thead><tr><th>Week</th><th>Goods received</th><th>Goods returned</th><th>Net sales</th><th>Lines</th><th>Imported</th>'+(ed?'<th></th>':'')+'</tr></thead><tbody>'+
+    imps.map(function(x){var ws=String(x.week_start).slice(0,10),net=Number(x.received)-Number(x.returned);
+      return'<tr><td>'+dlabel(addDays(ws,0))+' – '+dlabel(addDays(ws,6))+'</td><td>'+money(Number(x.received))+'</td><td>'+money(Number(x.returned))+'</td><td><b>'+money(net)+'</b></td><td>'+x.receive_lines+' / '+x.return_lines+'</td><td>'+dlabel(new Date(x.imported_at))+'</td>'+(ed?'<td><button class="btn" data-delwk="'+ws+'">Remove</button></td>':'')+'</tr>'}).join('')+'</tbody></table></div>';
+  return h+'</div></section>'
+}
 function planCalc(){
-  var d=P.draft,c={bad:{},ok:true,t:[],a:[],fy:0,aSum:0,n:0,tRep:0};
+  var d=P.draft,c={bad:{},ok:true,t:[],a:[],auto:[],src:[],fy:0,aSum:0,n:0,tRep:0};
   var wk=pnum(d.weeks);if(wk===null||isNaN(wk)||wk<1||wk>53||wk%1){c.bad.weeks=1;c.ok=false;wk=52}
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d.week1||'')){c.bad.week1=1;c.ok=false}
   d.months.forEach(function(m,i){
     var t=pnum(m.t),a=pnum(m.a);
     if(t!==null&&(isNaN(t)||t<0)){c.bad['t'+i]=1;c.ok=false;t=0}
     if(a!==null&&(isNaN(a)||a<0)){c.bad['a'+i]=1;c.ok=false;a=null}
-    t=t||0;c.t.push(t);c.a.push(a);c.fy+=t;
-    if(a!==null){c.aSum+=a;c.n++;c.tRep+=t}
+    t=t||0;c.t.push(t);c.fy+=t;
+    var au=nsMonth(i),eff=a;if(eff===null&&au.done)eff=au.sum;
+    c.auto.push(au);c.src.push(a!==null?'typed':(au.done?'import':(au.any?'partial':'')));c.a.push(eff);
+    if(eff!==null){c.aSum+=eff;c.n++;c.tRep+=t}
   });
   c.fyBad=false;if(P.fyText!=null){var fv=pnum(P.fyText);if(fv!==null&&(isNaN(fv)||fv<0))c.fyBad=true}
   c.weeks=wk;c.wkT=c.fy/wk;
   c.rows=[];var cum=0;
-  if(!c.bad.week1)for(var i=0;i<wk;i++){var s=addDays(d.week1,7*i);cum+=c.wkT;c.rows.push({n:i+1,s:s,e:addDays(d.week1,7*i+6),cum:cum})}
+  if(!c.bad.week1)for(var i=0;i<wk;i++){var s=addDays(d.week1,7*i);cum+=c.wkT;c.rows.push({n:i+1,s:s,e:addDays(d.week1,7*i+6),cum:cum,net:nsWeek(s)})}
+  c.wkNet=0;c.wkTgt=0;c.wkN=0;c.rows.forEach(function(r){if(r.net!=null){c.wkNet+=r.net;c.wkTgt+=c.wkT;c.wkN++}});
   c.wkIn=[];for(var m=0;m<12;m++)c.wkIn.push(0);
   c.rows.forEach(function(r){if(r.s.getUTCFullYear()===P.year)c.wkIn[r.s.getUTCMonth()]++});
   c.con=null;
@@ -1279,12 +1421,14 @@ function renderPlan(){
   // monthly table
   var head='<tr><th></th>'+MN.map(function(x){return'<th>'+x+'</th>'}).join('')+'<th>Total</th></tr>';
   function row(label,cells,total,cls){return'<tr'+(cls?' class="'+cls+'"':'')+'><td>'+label+'</td>'+cells.join('')+'<td>'+(total==null?'':total)+'</td></tr>'}
-  function inp(k,v,bad,act){return'<td><input class="in'+(bad?' bad':'')+(act?' act':'')+'" data-k="'+k+'" inputmode="decimal" autocomplete="off" value="'+esc(v)+'" aria-label="'+esc(k)+'"></td>'}
-  var tRow=[],aRow=[],vRow=[],pRow=[],ctRow=[],caRow=[],cvRow=[],wRow=[],cnRow=[],cpRow=[],cqRow=[],ct=0,ca=0,anyA=false;
+  function inp(k,v,bad,act,ph){return'<td><input class="in'+(bad?' bad':'')+(act?' act':'')+'" data-k="'+k+'" inputmode="decimal" autocomplete="off" value="'+esc(v)+'"'+(ph?' placeholder="'+esc(ph)+'" title="From weekly imports. Type a number to override."':'')+' aria-label="'+esc(k)+'"></td>'}
+  var nRow=[],nTot=0,tRow=[],aRow=[],vRow=[],pRow=[],ctRow=[],caRow=[],cvRow=[],wRow=[],cnRow=[],cpRow=[],cqRow=[],ct=0,ca=0,anyA=false;
   for(var i=0;i<12;i++){
     ct+=c.t[i];var a=c.a[i];
     tRow.push(ed?inp('t'+i,P.draft.months[i].t,c.bad['t'+i],false):'<td>'+money(c.t[i])+'</td>');
-    aRow.push(ed?inp('a'+i,P.draft.months[i].a,c.bad['a'+i],true):'<td>'+(a==null?'':money(a))+'</td>');
+    var au=c.auto[i];if(au.any)nTot+=au.sum;
+    nRow.push('<td'+(au.any&&!au.done?' class="partial"':'')+'>'+(au.any?money(au.sum)+(au.done?'':' to date'):'')+'</td>');
+    aRow.push(ed?inp('a'+i,P.draft.months[i].a,c.bad['a'+i],true,(String(P.draft.months[i].a).trim()===''&&au.any)?(money(au.sum)+(au.done?'':' to date')):''):'<td'+(c.src[i]==='partial'?' class="partial"':'')+'>'+(a==null?(c.src[i]==='partial'?money(au.sum)+' to date':''):money(a))+'</td>');
     vRow.push('<td class="'+sgn(a==null?null:a-c.t[i]).trim()+'">'+(a==null?'':money(a-c.t[i]))+'</td>');
     pRow.push('<td>'+(a==null||!c.t[i]?'':pct(a/c.t[i]))+'</td>');
     ctRow.push('<td>'+money(ct)+'</td>');
@@ -1295,7 +1439,7 @@ function renderPlan(){
     if(c.con){cnRow.push('<td>'+money(c.con[i])+'</td>');cpRow.push('<td>'+(c.t[i]?pct(c.con[i]/c.t[i]):'')+'</td>');cqRow.push('<td>'+(a==null||!a?'':pct(c.con[i]/a))+'</td>')}
   }
   h+='<section class="panel" style="margin-bottom:12px"><header><h2>'+P.year+' monthly target vs actual</h2><span class="sub">Challenger</span></header><div class="body tbl"><table><thead>'+head+'</thead><tbody>'+
-    row('Target',tRow,money(c.fy),'tot')+row('Actual',aRow,anyA?money(c.aSum):'','tot')+
+    row('Target',tRow,money(c.fy),'tot')+row('Actual',aRow,anyA?money(c.aSum):'','tot')+row('Net sales (weekly imports)',nRow,P.ns&&Object.keys(P.nsDay).length?money(nTot):'')+
     row('Actual vs target',vRow,c.n?money(c.aSum-c.tRep):'')+
     row('Actual % of target',pRow,c.n&&c.tRep?pct(c.aSum/c.tRep):'')+
     row('Cumulative target',ctRow,'')+row('Cumulative actual',caRow,'')+row('Cumulative vs target',cvRow,'')+
@@ -1306,13 +1450,14 @@ function renderPlan(){
     h+='<section class="panel" style="margin-bottom:12px"><header><h2>Concession (investment cost)</h2><label class="sub" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="plRenew"'+(P.renew?' checked':'')+'> Assume contracts renew at the same fee</label></header><div class="body tbl"><table><thead>'+head+'</thead><tbody>'+
       row('Concession cost',cnRow,money(cs),'tot')+row('% of target sales',cpRow,c.fy?pct(cs/c.fy):'')+row('% of actual sales',cqRow,c.aSum?pct(c.con.reduce(function(s,x,i){return s+(c.a[i]!=null?x:0)},0)/c.aSum):'')+
       '</tbody></table><div class="sub" style="margin-top:8px">From the concessions table ('+P.data.concessions.length+' stores). Unticked: a fee stops after the month its end date falls in; stores with no end date are charged all year. Admins only.</div>'+concessionList()+'</div></section>'}
+  h+=netSalesPanel(c,ed);
   // weekly
   h+='<section class="panel"><header><h2>Weekly PO target</h2><span class="sub">'+c.weeks+' weeks, Monday to Sunday · full-year target ÷ '+c.weeks+'</span></header><div class="body">'+
     '<div class="setrow" style="margin-bottom:12px"><div><label for="plW1">Week 1 start (Monday)</label>'+(ed?'<input type="date" id="plW1" data-k="week1" class="in'+(c.bad.week1?' bad':'')+'" style="width:auto;text-align:left" value="'+esc(P.draft.week1)+'">':'<b>'+esc(c.rows.length?dlabel(c.rows[0].s):'')+'</b>')+'</div>'+
     '<div><label for="plWk">PO weeks</label>'+(ed?'<input id="plWk" data-k="weeks" class="in'+(c.bad.weeks?' bad':'')+'" style="width:70px" inputmode="numeric" value="'+esc(P.draft.weeks)+'">':'<b>'+c.weeks+'</b>')+'</div>'+
-    '<div><label>Weekly PO target</label><b>'+money(c.wkT)+'</b></div></div>'+
-    '<div class="wkscroll tbl"><table><thead><tr><th>Week</th><th>PO week start</th><th>Week end</th><th>Weekly target</th><th>Cumulative target</th></tr></thead><tbody>'+
-    c.rows.map(function(r){return'<tr><td>'+r.n+'</td><td>'+dlabel(r.s)+'</td><td>'+dlabel(r.e)+'</td><td>'+money(c.wkT)+'</td><td>'+money(r.cum)+'</td></tr>'}).join('')+
+    '<div><label>Weekly PO target</label><b>'+money(c.wkT)+'</b></div>'+(c.wkN?'<div><label>Imported weeks vs target</label><b>'+money(c.wkNet)+'</b> <span class="sub">of '+money(c.wkTgt)+' · '+pct(c.wkNet/c.wkTgt)+' · '+c.wkN+' week'+(c.wkN===1?'':'s')+'</span></div>':'')+'</div>'+
+    '<div class="wkscroll tbl"><table><thead><tr><th>Week</th><th>PO week start</th><th>Week end</th><th>Weekly target</th><th>Net sales</th><th>vs target</th><th>% of target</th><th>Cumulative target</th></tr></thead><tbody>'+
+    c.rows.map(function(r){var nt=r.net;return'<tr><td>'+r.n+'</td><td>'+dlabel(r.s)+'</td><td>'+dlabel(r.e)+'</td><td>'+money(c.wkT)+'</td><td>'+(nt==null?'':'<b>'+money(nt)+'</b>')+'</td><td class="'+sgn(nt==null?null:nt-c.wkT).trim()+'">'+(nt==null?'':money(nt-c.wkT))+'</td><td>'+(nt==null||!c.wkT?'':pct(nt/c.wkT))+'</td><td>'+money(r.cum)+'</td></tr>'}).join('')+
     '</tbody></table></div></div></section></div>';
   var fk=document.activeElement&&document.activeElement.getAttribute&&document.activeElement.getAttribute('data-k'),ss=null;
   if(fk){try{ss=document.activeElement.selectionStart}catch(e){}}
@@ -1326,7 +1471,11 @@ function renderPlan(){
   var s=$('#plSave');if(s)s.onclick=savePlan;
   var ex=$('#plExport');if(ex)ex.onclick=exportPlan;
   var d=$('#plDiscard');if(d)d.onclick=function(){P.fyText=null;P.draft=mkDraft(P.data);P.dirty=false;renderPlan()};
-  var rn=$('#plRenew');if(rn)rn.onchange=function(){P.renew=rn.checked;renderPlan()}
+  var rn=$('#plRenew');if(rn)rn.onchange=function(){P.renew=rn.checked;renderPlan()};
+  var fi=$('#plFiles'),pk=$('#plPick');if(fi&&pk){pk.onclick=function(){fi.click()};fi.onchange=function(e){impRead(e.target.files)}}
+  var dz=$('#plDrop');if(dz){dz.ondragover=function(e){e.preventDefault();dz.classList.add('over')};dz.ondragleave=function(){dz.classList.remove('over')};dz.ondrop=function(e){e.preventDefault();dz.classList.remove('over');impRead(e.dataTransfer.files)}}
+  var ig=$('#plImpGo');if(ig)ig.onclick=impGo;var ic=$('#plImpCancel');if(ic)ic.onclick=function(){P.imp=null;renderPlan()};
+  m.querySelectorAll('[data-delwk]').forEach(function(b){b.onclick=function(){delWeek(b.getAttribute('data-delwk'))}})
 }
 function applyFy(){
   var v=pnum(P.fyText),cur=P.draft.months.map(function(m){return pnum(m.t)||0}),sum=cur.reduce(function(a,b){return a+b},0);
@@ -1416,13 +1565,15 @@ function exportPlan(){
   ws['!cols']=[{wch:36}].concat(COLS.split('').map(function(){return{wch:14}}),[{wch:16}]);
   var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Sales plan');
   var w2={};
-  ['Week','PO week start','Week end','Weekly target','Cumulative target'].forEach(function(h,i){w2['ABCDE'[i]+'1']=str(h)});
+  ['Week','PO week start','Week end','Weekly target','Cumulative target','Net sales','Net sales vs target','% of target'].forEach(function(h,i){w2['ABCDEFGH'[i]+'1']=str(h)});
   c.rows.forEach(function(r,i){var n=i+2;
     w2['A'+n]=num(r.n,'0');w2['B'+n]=num(serial(r.s),DT);w2['C'+n]=num(serial(r.e),DT);
-    w2['D'+n]=num(c.wkT,CUR,"'Sales plan'!$B$25");w2['E'+n]=num(r.cum,CUR,'SUM($D$2:D'+n+')')});
+    w2['D'+n]=num(c.wkT,CUR,"'Sales plan'!$B$25");w2['E'+n]=num(r.cum,CUR,'SUM($D$2:D'+n+')');
+    if(r.net!=null){w2['F'+n]=num(r.net,CUR);w2['G'+n]=num(r.net-c.wkT,CUR,'F'+n+'-D'+n);w2['H'+n]=fx('IF(D'+n+'=0,"",F'+n+'/D'+n+')',c.wkT?r.net/c.wkT:'',PC)}});
   var last=c.rows.length+1;
   w2['A'+(last+1)]=str('Total');w2['D'+(last+1)]=num(c.wkT*c.rows.length,CUR,'SUM(D2:D'+last+')');
-  w2['!ref']='A1:E'+(last+1);w2['!cols']=[{wch:8},{wch:16},{wch:16},{wch:16},{wch:18}];
+  if(c.wkN)w2['F'+(last+1)]=num(c.wkNet,CUR,'SUM(F2:F'+last+')');
+  w2['!ref']='A1:H'+(last+1);w2['!cols']=[{wch:8},{wch:16},{wch:16},{wch:16},{wch:18},{wch:16},{wch:18},{wch:12}];
   XLSX.utils.book_append_sheet(wb,w2,'Weekly PO target');
   if(c.con){
     var w3={},cons=P.data.concessions;
@@ -1443,7 +1594,7 @@ function exportPlan(){
 function loadPlan(){
   P.loading=true;P.err='';renderPlan();
   return sb.rpc('get_sales_plan',{p_year:P.year}).then(function(d){
-    P.fyText=null;P.loaded=true;P.data=d||null;P.draft=d?mkDraft(d):null;P.dirty=false;P.loading=false;renderPlan()
+    P.fyText=null;P.loaded=true;P.data=d||null;P.draft=d?mkDraft(d):null;P.dirty=false;P.loading=false;renderPlan();loadNs()
   }).catch(function(e){P.loading=false;P.err=(e&&e.message)||'Could not load the sales plan.';renderPlan()})
 }
 function savePlan(){
