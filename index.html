@@ -1328,8 +1328,14 @@ function impRead(files){
     fr.onerror=function(){res({kind:null,name:f.name})};
     fr.readAsArrayBuffer(f)})})).then(function(parsed){P.imp={preview:impBuild(parsed)};renderPlan()})
 }
+function inPlanWeek(ws){ // is this Monday one of the plan's PO weeks (week 1 .. week N)?
+  var d=P.draft;if(!d||!/^\d{4}-\d{2}-\d{2}$/.test(d.week1||''))return false;
+  var a=Date.parse(ws+'T00:00:00Z'),b=Date.parse(d.week1+'T00:00:00Z'),n=parseInt(d.weeks,10)||0,k=(a-b)/864e5;
+  return k>=0&&k%7===0&&k/7<n
+}
 function impGo(){
-  var pv=P.imp&&P.imp.preview;if(!pv||!pv.weeks.length||P.imp.saving)return;
+  var pv=P.imp&&P.imp.preview;if(!pv||P.imp.saving)return;
+  pv={weeks:pv.weeks.filter(function(w){return inPlanWeek(w.start)}),receiveFile:pv.receiveFile,returnFile:pv.returnFile};if(!pv.weeks.length)return;
   P.imp.saving=true;renderPlan();
   var i=0,done=0;
   (function next(){
@@ -1350,20 +1356,20 @@ function netSalesPanel(c,ed){
   if(!P.ns)return h+'<div class="sub">Loading…</div></div></section>';
   if(ed){
     h+='<div class="impbox" id="plDrop"><div style="margin-bottom:8px"><b>Import a week</b> · choose the goods receive and goods return Excel files together</div>'+
-      '<input type="file" id="plFiles" accept=".xlsx,.xls" multiple style="display:none"><button class="btn" id="plPick"'+(P.imp&&(P.imp.busy||P.imp.saving)?' disabled':'')+'>Choose files…</button> <span class="sub">or drop them here. Re-importing a week replaces it.</span>';
+      '<input type="file" id="plFiles" accept=".xlsx,.xls" multiple style="display:none"><button class="btn" id="plPick"'+(P.imp&&(P.imp.busy||P.imp.saving)?' disabled':'')+'>Choose files…</button> <span class="sub">or drop them here. For the weeks of the '+P.year+' sales plan only (week 1 starts '+dlabel(addDays(P.draft.week1,0))+'). Re-importing a week replaces it.</span>';
     if(P.imp&&P.imp.busy)h+='<div class="sub" style="margin-top:10px">Reading files…</div>';
     var pv=P.imp&&P.imp.preview;
     if(pv){
       h+=pv.warn.map(function(w){return'<div class="sub warn" style="margin-top:8px">'+esc(w)+'</div>'}).join('');
+      var nOk=pv.weeks.filter(function(w){return inPlanWeek(w.start)}).length;
       if(pv.weeks.length){
         h+='<div class="tbl" style="margin-top:10px"><table class="pv"><thead><tr><th>Week</th><th>Goods received</th><th>Goods returned</th><th>Net sales</th><th>Weekly target</th><th>% of target</th><th>Note</th></tr></thead><tbody>'+
         pv.weeks.map(function(w){
           var tgt=null;c.rows.forEach(function(r){if(isoDate(r.s)===w.start)tgt=c.wkT});
           var ex=(P.ns.imports||[]).filter(function(x){return String(x.week_start).slice(0,10)===w.start})[0];
-          var note=ex?'Replaces existing import (net '+money(Number(ex.received)-Number(ex.returned))+')':'New';
-          if(tgt==null)note+='. Not one of the '+P.year+' plan weeks: saved, and counted in months by date, but not in the weekly table';
+          var okw=inPlanWeek(w.start),note=!okw?'Not a '+P.year+' plan week, so it will NOT be imported':(ex?'Replaces existing import (net '+money(Number(ex.received)-Number(ex.returned))+')':'New');
           return'<tr><td>'+dlabel(addDays(w.start,0))+' – '+dlabel(addDays(w.start,6))+'</td><td>'+money(w.received)+'<div class="sub">'+w.rl+' lines</div></td><td>'+money(w.returned)+'<div class="sub">'+w.tl+' lines</div></td><td><b>'+money(w.net)+'</b></td><td>'+(tgt==null?'–':money(tgt))+'</td><td>'+(tgt?pct(w.net/tgt):'–')+'</td><td style="white-space:normal;text-align:left">'+esc(note)+'</td></tr>'}).join('')+
-        '</tbody></table></div><div style="margin-top:10px"><button class="btn primary" id="plImpGo"'+(P.imp.saving?' disabled':'')+'>'+(P.imp.saving?'Importing…':'Import '+pv.weeks.length+' week'+(pv.weeks.length===1?'':'s'))+'</button> <button class="btn" id="plImpCancel"'+(P.imp.saving?' disabled':'')+'>Cancel</button></div>'}
+        '</tbody></table></div><div style="margin-top:10px"><button class="btn primary" id="plImpGo"'+(P.imp.saving||!nOk?' disabled':'')+'>'+(P.imp.saving?'Importing…':nOk?'Import '+nOk+' week'+(nOk===1?'':'s'):'Nothing to import')+'</button> <button class="btn" id="plImpCancel"'+(P.imp.saving?' disabled':'')+'>Cancel</button></div>'}
       else h+='<div style="margin-top:10px"><button class="btn" id="plImpCancel">Close</button></div>'}
     h+='</div>'}
   var imps=P.ns.imports||[];
