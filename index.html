@@ -1284,15 +1284,15 @@ function impParseSheet(rows,name){
   var kind=null,cd,cq;
   if(col('grn_qty')>=0&&col('date_received')>=0){kind='receive';cd=col('date_received');cq=col('grn_qty')}
   else if(col('trans_qty')>=0&&col('approve_date')>=0){kind='return';cd=col('approve_date');cq=col('trans_qty')}
-  var cp=col('unit_price'),cb=col('brand_id');
-  if(!kind||cp<0)return{kind:null,name:name};
+  var cp=col('unit_price'),cb=col('brand_id'),ct=col('total price');
+  if(!kind||(ct<0&&cp<0))return{kind:null,name:name};
   var lines=[],skipped=0;
   for(var i=1;i<rows.length;i++){
     var r=rows[i]||[],dv=r[cd],q=r[cq],p=r[cp];
     if((dv==null||dv==='')&&(q==null||q===''))continue; // blank or totals row
-    var date=parseDate(dv),qty=Number(q),pr=Number(p);
-    if(!date||q==null||q===''||!isFinite(qty)||p==null||p===''||!isFinite(pr)){skipped++;continue}
-    lines.push({date:date,brand:String(r[cb]==null?'':r[cb]).trim().toUpperCase()||'(NO BRAND)',qty:qty,val:qty*pr})
+    var date=parseDate(dv),qty=Number(q),pr=Number(p),tv=ct>=0?r[ct]:null,val=(tv!=null&&tv!==''&&isFinite(Number(tv)))?Number(tv):qty*pr; // value = the file's own total Price column
+    if(!date||q==null||q===''||!isFinite(qty)||!isFinite(val)){skipped++;continue}
+    lines.push({date:date,brand:String(r[cb]==null?'':r[cb]).trim().toUpperCase()||'(NO BRAND)',qty:qty,val:val})
   }
   return{kind:kind,name:name,lines:lines,skipped:skipped}
 }

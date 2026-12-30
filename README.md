@@ -73,7 +73,7 @@ Before the tab works, run `sql/2027-sales-plan.sql` once in the Supabase SQL edi
 
 ### Weekly net sales import
 
-Challenger sends a weekly *goods receive* and *goods return* Excel file. On the Sales plan tab, an admin chooses both files together (or drops them on the panel). The app detects which is which from the column headers (`grn_qty` / `date_received`, and `trans_qty` / `approve_date`), values each line as quantity × `unit_price`, and shows a preview per Monday-week: goods received, goods returned, net sales and % of the weekly target. Importing saves daily totals per brand. Re-importing a week replaces it.
+Challenger sends a weekly *goods receive* and *goods return* Excel file. On the Sales plan tab, an admin chooses both files together (or drops them on the panel). The app detects which is which from the column headers (`grn_qty` / `date_received`, and `trans_qty` / `approve_date`), uses the file's own `total Price` column (receive total − return total), and shows a preview per Monday-week: goods received, goods returned, net sales and % of the weekly target. Importing saves daily totals per brand. Re-importing a week replaces it.
 
 - Monthly Actual fills automatically from the imports, by each line's own date. A month counts as complete only when every week touching it has been imported. Until then it shows "to date" and is left out of the KPIs. Typing a number in Actual still overrides it.
 - Run `sql/net-sales-import.sql` once in Supabase before using this. Until then the rest of the plan works and admins see a reminder.
