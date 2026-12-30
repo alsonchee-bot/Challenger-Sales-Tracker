@@ -1,9 +1,9 @@
 -- Challenger weekly net sales (goods received minus goods returned).
--- Run once in the Supabase SQL editor (project eobbpalodywqszcrqyzt) AFTER sql/2027-sales-plan.sql.
+-- Run once in the Supabase SQL editor (project eobbpalodywqszcrqyzt) AFTER sql/2027-sales-plan.sql (already applied to live on 30 Dec 2026).
 -- Same access model as the sales plan: tables are locked, everything goes through functions.
 --   * View: any signed-in user with sell-thru access, or an admin.
 --   * Import / remove a week: admin only (public.is_admin()).
--- A week is Monday to Sunday. Re-importing a week replaces it. Amounts are Challenger's unit_price x quantity.
+-- A week is Monday to Sunday. Re-importing a week replaces it. Amounts come from the 'total Price' column of each Challenger file.
 
 create table if not exists public.challenger_net_sales_imports (
   week_start    date primary key check (extract(isodow from week_start) = 1),
